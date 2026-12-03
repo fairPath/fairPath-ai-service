@@ -53,6 +53,11 @@ class LLMGateway:
             )
         return completion.output_parsed
 
+    def embed(self, texts: list[str]) -> tuple[str, list[list[float]]]:
+        model = os.environ.get("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
+        response = self._client.embeddings.create(model=model, input=texts)
+        return model, [item.embedding for item in sorted(response.data, key=lambda item: item.index)]
+
 
 @lru_cache(maxsize=1)
 def get_llm() -> LLMGateway:

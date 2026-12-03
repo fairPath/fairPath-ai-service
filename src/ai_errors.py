@@ -8,10 +8,11 @@ from fastapi.exceptions import RequestValidationError
 from errors import error_response
 from openai import APIStatusError, APITimeoutError, APIConnectionError
 from pydantic import BaseModel
-from typing import TypeVar
+from typing import Callable, TypeVar
 from fastapi.routing import APIRoute
 
 T = TypeVar("T", bound=BaseModel)
+R = TypeVar("R")
 
 logger = logging.getLogger(__name__)
 
@@ -64,8 +65,12 @@ def call_ai(llm, system: str, user: str, schema: type[T],
     invalid_request_code supports existing endpoint contracts without copying policy.
     No automatic retries happen here: Spring owns attempt limits and scheduling.
     """
+    return call_provider(lambda: llm.analyze(system, user, schema), invalid_request_code=invalid_request_code)
+
+
+def call_provider(request: Callable[[], R], *, invalid_request_code: str = "INVALID_AI_REQUEST") -> R:
     try:
-        return llm.analyze(system, user, schema)
+        return request()
     except APITimeoutError:
         raise AiRequestError(504, "AI_TIMED_OUT", True) from None
     except APIConnectionError:

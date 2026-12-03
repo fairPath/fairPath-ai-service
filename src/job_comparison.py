@@ -114,24 +114,7 @@ def job_comparison_endpoint(
     llm: LLMGateway = Depends(get_llm),
     fetch_resume: Callable[[str], bytes] = Depends(get_resume_fetcher),
 ):
-    try:
-        pdf_bytes = fetch_resume(request.s3_key)
-    except ClientError as error:
-        code = error.response.get("Error", {}).get("Code", "")
-        if code in ("NoSuchKey", "NoSuchBucket", "404"):
-            raise ComparisonError(422, "RESUME_UNAVAILABLE", False) from None
-        if code in ("AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch"):
-            raise ComparisonError(502, "STORAGE_CONFIGURATION_ERROR", False) from None
-        raise ComparisonError(503, "AI_UNAVAILABLE", True) from None
-    except BotoCoreError:
-        raise ComparisonError(503, "AI_UNAVAILABLE", True) from None
-
-    try:
-        resume_text = extract_resume_text(pdf_bytes, str(request.correlation_id))
-    except ExtractionError:
-        raise ComparisonError(422, "RESUME_UNREADABLE", False) from None
-
-    redacted_text = redact_pii(resume_text)
+    redacted_text = load_redacted_resume(request.s3_key, request.correlation_id, fetch_resume)
     result = call_ai(
         llm, COMPARISON_SYSTEM_PROMPT,
         f"Resume:\n{redacted_text}\n\nJob description:\n{request.job_description}",
@@ -147,3 +130,24 @@ def job_comparison_endpoint(
                         / sum(HIRING_FIT_WEIGHTS.values()) + 0.5),
         model=llm.model, correlation_id=request.correlation_id
     )
+
+
+def load_redacted_resume(key: str, correlation_id: UUID, fetch_resume: Callable[[str], bytes]) -> str:
+    try:
+        pdf_bytes = fetch_resume(key)
+    except ClientError as error:
+        code = error.response.get("Error", {}).get("Code", "")
+        if code in ("NoSuchKey", "NoSuchBucket", "404"):
+            raise ComparisonError(422, "RESUME_UNAVAILABLE", False) from None
+        if code in ("AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch"):
+            raise ComparisonError(502, "STORAGE_CONFIGURATION_ERROR", False) from None
+        raise ComparisonError(503, "AI_UNAVAILABLE", True) from None
+    except BotoCoreError:
+        raise ComparisonError(503, "AI_UNAVAILABLE", True) from None
+
+    try:
+        resume_text = extract_resume_text(pdf_bytes, str(correlation_id))
+    except ExtractionError:
+        raise ComparisonError(422, "RESUME_UNREADABLE", False) from None
+
+    return redact_pii(resume_text)
