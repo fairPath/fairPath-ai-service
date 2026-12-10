@@ -68,6 +68,7 @@ class FakeLLM:
         self.error = error
         self.calls: list[dict] = []
         self.embedding_inputs: list[str] = []
+        self.embedding_models: list[str] = []
 
     def analyze(self, system: str, user: str, schema):
         self.calls.append({"system": system, "user": user, "schema": schema})
@@ -75,11 +76,12 @@ class FakeLLM:
             raise self.error
         return self.result
 
-    def embed(self, texts: list[str]):
+    def embed(self, model: str, texts: list[str]):
+        self.embedding_models.append(model)
         self.embedding_inputs.extend(texts)
         if self.error:
             raise self.error
-        return "fake-embedding", [[1.0] + [0.0] * 1535 for _ in texts]
+        return model, [[1.0, 0.0, 0.0, 0.0] for _ in texts]
 
 
 @pytest.fixture

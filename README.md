@@ -11,6 +11,7 @@ FastAPI service for resume analysis and job comparison. It is stateless with res
   - Walking skeleton: only the simple Checks run (`MISSING_CONTACT`, `TOO_LONG`, `INCONSISTENT_DATES`, `UNREADABLE_CHARACTERS`, `MISSING_SECTION`) and no LLM call is made, so `model` is `null`. Each Check reads an `ExtractedDocument` (text and page count); their thresholds are in `src/analysis_config.py`. A Category with no components yet scores 100. The redactor and the LLM gateway (`src/redaction.py`, `src/llm.py`) are kept for the slices that add the first LLM call.
   - Never logs Resume text; only the `correlation_id` and counts.
 - `POST /job-comparison` — fetches the latest active resume from its live S3 key, extracts and redacts its text with Presidio, and returns a structured resume-versus-job comparison. Requires `X-Internal-Token`. Scanned PDFs without extractable text return HTTP 422.
+- `POST /daily-job-match/resume` and `POST /daily-job-match/embeddings` — Spring supplies the embedding model, expected dimensions and input length limit with each authenticated request. The response includes the model reported by the provider. Set `OPENAI_EMBEDDING_MODEL` on Spring.
 - `GET /health` — health check.
 
 ## Running locally

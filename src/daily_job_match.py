@@ -14,21 +14,26 @@ router = APIRouter(prefix="/daily-job-match", dependencies=[Depends(verify_inter
                    route_class=AiErrorRoute)
 
 
-class ResumeRequest(BaseModel):
+class EmbeddingSettings(BaseModel):
     correlation_id: UUID
+    model: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+    dimensions: int = Field(gt=0)
+    max_input_chars: int = Field(gt=0)
+
+
+class ResumeRequest(EmbeddingSettings):
     s3_key: str = Field(min_length=1, max_length=1024)
 
 
-class EmbeddingRequest(BaseModel):
-    correlation_id: UUID
-    descriptions: list[Annotated[str, StringConstraints(min_length=1, max_length=12000)]] = Field(
+class EmbeddingRequest(EmbeddingSettings):
+    descriptions: list[Annotated[str, StringConstraints(min_length=1)]] = Field(
         min_length=1, max_length=120)
 
 
-def embeddings(llm: LLMGateway, texts: list[str]) -> tuple[str, list[list[float]]]:
-    model, vectors = call_provider(lambda: llm.embed(texts))
+def embeddings(llm: LLMGateway, settings: EmbeddingSettings, texts: list[str]) -> tuple[str, list[list[float]]]:
+    model, vectors = call_provider(lambda: llm.embed(settings.model, texts))
     if len(vectors) != len(texts) or any(
-        len(vector) != 1536 or not all(isfinite(value) for value in vector)
+        len(vector) != settings.dimensions or not all(isfinite(value) for value in vector)
         or not any(vector) for vector in vectors
     ):
         raise AiRequestError(502, "INVALID_AI_RESPONSE", False)
@@ -39,11 +44,13 @@ def embeddings(llm: LLMGateway, texts: list[str]) -> tuple[str, list[list[float]
 def resume_embedding(request: ResumeRequest, llm: LLMGateway = Depends(get_llm),
                      fetch_resume: Callable[[str], bytes] = Depends(get_resume_fetcher)):
     text = load_redacted_resume(request.s3_key, request.correlation_id, fetch_resume)
-    model, vectors = embeddings(llm, [text[:12000]])
+    model, vectors = embeddings(llm, request, [text[:request.max_input_chars]])
     return {"correlation_id": request.correlation_id, "model": model, "embedding": vectors[0]}
 
 
 @router.post("/embeddings")
 def job_embeddings(request: EmbeddingRequest, llm: LLMGateway = Depends(get_llm)):
-    model, vectors = embeddings(llm, request.descriptions)
+    if any(len(text) > request.max_input_chars for text in request.descriptions):
+        raise AiRequestError(422, "INVALID_AI_REQUEST", False)
+    model, vectors = embeddings(llm, request, request.descriptions)
     return {"correlation_id": request.correlation_id, "model": model, "embeddings": vectors}
