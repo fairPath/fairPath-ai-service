@@ -6,9 +6,8 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, StringConstraints
 
 from ai_errors import AiErrorRoute, AiRequestError, call_provider
-from job_comparison import load_redacted_resume
 from llm import LLMGateway, get_llm
-from resume import get_resume_fetcher, verify_internal_token
+from resume import get_resume_fetcher, load_redacted_resume, verify_internal_token
 
 router = APIRouter(prefix="/daily-job-match", dependencies=[Depends(verify_internal_token)],
                    route_class=AiErrorRoute)
@@ -18,6 +17,7 @@ class EmbeddingSettings(BaseModel):
     correlation_id: UUID
     model: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     dimensions: int = Field(gt=0)
+    # Spring supplies fairpath.daily-job-match.embedding-max-input-chars.
     max_input_chars: int = Field(gt=0)
 
 
@@ -26,6 +26,7 @@ class ResumeRequest(EmbeddingSettings):
 
 
 class EmbeddingRequest(EmbeddingSettings):
+    # Spring's fairpath.daily-job-match.provider-limit must fit within one embedding batch.
     descriptions: list[Annotated[str, StringConstraints(min_length=1)]] = Field(
         min_length=1, max_length=120)
 

@@ -31,13 +31,19 @@ def test_job_embeddings_require_auth_and_preserve_input_order(client, auth, fake
     assert fake_llm.embedding_inputs == payload["descriptions"]
 
 
-def test_job_embedding_validates_configured_limits(client, auth, fake_llm):
+def test_job_embedding_rejects_oversize_input_before_calling_provider(client, auth, fake_llm):
     payload = {**SETTINGS, "correlation_id": str(uuid4()), "descriptions": ["Build APIs"]}
     assert client.post("/daily-job-match/embeddings", headers=auth,
                        json={**payload, "max_input_chars": 3}).status_code == 422
     assert fake_llm.embedding_inputs == []
 
+
+def test_job_embedding_returns_safe_error_for_wrong_vector_dimensions(client, auth):
+    correlation = str(uuid4())
     response = client.post("/daily-job-match/embeddings", headers=auth,
-                           json={**payload, "dimensions": 5})
+                           json={**SETTINGS, "correlation_id": correlation,
+                                 "descriptions": ["Build APIs"], "dimensions": 5})
     assert response.status_code == 502
-    assert response.json()["error_code"] == "INVALID_AI_RESPONSE"
+    assert response.json() == {
+        "correlation_id": correlation, "error_code": "INVALID_AI_RESPONSE", "retryable": False,
+    }

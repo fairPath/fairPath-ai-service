@@ -46,6 +46,23 @@ def test_comparison_forwards_provider_retry_header(client, auth, fake_llm, statu
     assert len(fake_llm.calls) == 1
 
 
+def test_job_match_embedding_forwards_safe_provider_error(client, auth, fake_llm):
+    fake_llm.error = provider_error(429, "60")
+    correlation = str(uuid4())
+    response = client.post("/daily-job-match/embeddings", headers=auth, json={
+        "correlation_id": correlation, "model": "synthetic-embedding", "dimensions": 4,
+        "max_input_chars": 100, "descriptions": ["Build APIs"],
+    })
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "correlation_id": correlation, "error_code": "UPSTREAM_RATE_LIMITED", "retryable": True,
+    }
+    assert response.headers["Retry-After"] == "60"
+    assert "X-Private" not in response.headers
+    assert fake_llm.embedding_inputs == ["Build APIs"]
+
+
 @pytest.mark.parametrize("status,expected_status,code", [
     (401, 502, "AI_CONFIGURATION_ERROR"), (403, 502, "AI_CONFIGURATION_ERROR"),
     (400, 502, "INVALID_AI_REQUEST"),
