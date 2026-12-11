@@ -53,6 +53,10 @@ class LLMGateway:
             )
         return completion.output_parsed
 
+    def embed(self, model: str, texts: list[str]) -> tuple[str, list[list[float]]]:
+        response = self._client.embeddings.create(model=model, input=texts)
+        return response.model, [item.embedding for item in sorted(response.data, key=lambda item: item.index)]
+
 
 @lru_cache(maxsize=1)
 def get_llm() -> LLMGateway:

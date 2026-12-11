@@ -2,19 +2,15 @@ from typing import Callable
 from uuid import UUID
 import logging
 import re
-from botocore.exceptions import ClientError, BotoCoreError
 from ai_errors import call_ai
-from comparison_errors import ComparisonError, ComparisonRoute
+from comparison_errors import ComparisonRoute
 from job_comparison_config import COMPARISON_PROMPT_VERSION, HIRING_FIT_WEIGHTS, HIRING_FIT_BANDS, MAX_RESUME_ADVICE_SENTENCES, MAX_RESUME_ADVICE_CHARS
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
 
-from extraction import extract_resume_text
-from errors import ExtractionError
 from llm import LLMGateway, get_llm
-from redaction import redact_pii
-from resume import get_resume_fetcher, verify_internal_token
+from resume import get_resume_fetcher, load_redacted_resume, verify_internal_token
 
 router = APIRouter(dependencies=[Depends(verify_internal_token)], route_class=ComparisonRoute)
 logger = logging.getLogger(__name__)
@@ -114,24 +110,7 @@ def job_comparison_endpoint(
     llm: LLMGateway = Depends(get_llm),
     fetch_resume: Callable[[str], bytes] = Depends(get_resume_fetcher),
 ):
-    try:
-        pdf_bytes = fetch_resume(request.s3_key)
-    except ClientError as error:
-        code = error.response.get("Error", {}).get("Code", "")
-        if code in ("NoSuchKey", "NoSuchBucket", "404"):
-            raise ComparisonError(422, "RESUME_UNAVAILABLE", False) from None
-        if code in ("AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch"):
-            raise ComparisonError(502, "STORAGE_CONFIGURATION_ERROR", False) from None
-        raise ComparisonError(503, "AI_UNAVAILABLE", True) from None
-    except BotoCoreError:
-        raise ComparisonError(503, "AI_UNAVAILABLE", True) from None
-
-    try:
-        resume_text = extract_resume_text(pdf_bytes, str(request.correlation_id))
-    except ExtractionError:
-        raise ComparisonError(422, "RESUME_UNREADABLE", False) from None
-
-    redacted_text = redact_pii(resume_text)
+    redacted_text = load_redacted_resume(request.s3_key, request.correlation_id, fetch_resume)
     result = call_ai(
         llm, COMPARISON_SYSTEM_PROMPT,
         f"Resume:\n{redacted_text}\n\nJob description:\n{request.job_description}",
